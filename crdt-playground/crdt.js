@@ -19,7 +19,10 @@ function _pickInRange(n1, n2) {
   return n1 + Math.floor(r * step) + 1;
 }
 
-function generateIdBetween(id1, id2, siteId) {
+// `clock` counts a site's inserts, so an id is never used twice. Without it, a
+// character typed where one was just deleted could get the deleted one's id,
+// and a late delete would then remove the wrong character.
+function generateIdBetween(id1, id2, siteId, clock = 0) {
     const head1 = id1.length > 0 ? id1[0] : { digit: 0, siteId: '' };
     const head2 = id2.length > 0 ? id2[0] : { digit: BASE, siteId: '' };
 
@@ -27,24 +30,33 @@ function generateIdBetween(id1, id2, siteId) {
         const n1 = head1.digit;
         const n2 = head2.digit;
         if (n2 - n1 > 1) {
-            return [{ digit: _pickInRange(n1, n2), siteId }];
+            return [{ digit: _pickInRange(n1, n2), siteId, clock }];
         } else {
             const tail1 = id1.slice(1);
             const tail2 = [];
-            return [head1, ...generateIdBetween(tail1, tail2, siteId)];
+            return [head1, ...generateIdBetween(tail1, tail2, siteId, clock)];
         }
     } else {
-        if (head1.siteId < head2.siteId) {
+        const order = compareOwner(head1, head2);
+        if (order < 0) {
              const tail1 = id1.slice(1);
-             return [head1, ...generateIdBetween(tail1, [], siteId)];
-        } else if (head1.siteId === head2.siteId) {
+             return [head1, ...generateIdBetween(tail1, [], siteId, clock)];
+        } else if (order === 0) {
              const tail1 = id1.slice(1);
              const tail2 = id2.slice(1);
-             return [head1, ...generateIdBetween(tail1, tail2, siteId)];
+             return [head1, ...generateIdBetween(tail1, tail2, siteId, clock)];
         } else {
              throw new Error('id1 must be less than id2');
         }
     }
+}
+
+// Same digit: the site decides, then that site's clock.
+function compareOwner(p1, p2) {
+    const s1 = p1 ? p1.siteId : '';
+    const s2 = p2 ? p2.siteId : '';
+    if (s1 !== s2) return s1 < s2 ? -1 : 1;
+    return ((p1 && p1.clock) || 0) - ((p2 && p2.clock) || 0);
 }
 
 function compareIds(id1, id2) {
@@ -53,9 +65,8 @@ function compareIds(id1, id2) {
         const n2 = id2[i] ? id2[i].digit : 0;
         if (n1 !== n2) return n1 - n2;
         
-        const s1 = id1[i] ? id1[i].siteId : "";
-        const s2 = id2[i] ? id2[i].siteId : "";
-        if (s1 !== s2) return s1 < s2 ? -1 : 1;
+        const order = compareOwner(id1[i], id2[i]);
+        if (order !== 0) return order;
     }
     return 0;
 }
@@ -63,6 +74,8 @@ function compareIds(id1, id2) {
 class SequenceCRDT {
     constructor(siteId) {
         this.siteId = siteId;
+        // Never goes back, not even on reset.
+        this.clock = 0;
         this.struct = [];
         // Deletes that arrived before their insert (reordering).
         // Without this, an out-of-order delete is dropped forever
@@ -71,7 +84,7 @@ class SequenceCRDT {
     }
 
     static keyOf(id) {
-        return id.map(p => `${p.digit}:${p.siteId}`).join('|');
+        return id.map(p => `${p.digit}:${p.siteId}:${p.clock || 0}`).join('|');
     }
 
     localInsert(index, char) {
@@ -79,7 +92,7 @@ class SequenceCRDT {
         const id1 = index === 0 ? [] : this.struct[index - 1].id;
         const id2 = index === this.struct.length ? [] : this.struct[index].id;
 
-        const newId = generateIdBetween(id1, id2, this.siteId);
+        const newId = generateIdBetween(id1, id2, this.siteId, ++this.clock);
         const element = { id: newId, char };
         
         this.struct.splice(index, 0, element);
@@ -152,6 +165,6 @@ SequenceCRDT.setRng = function (fn) { _rng = fn; };
     root.generateIdBetween = generateIdBetween;
     root.compareIds = compareIds;
     root.formatId = function(id) {
-        return id.map(p => `${p.digit}${p.siteId}`).join('.');
+        return id.map(p => `${p.digit}${p.siteId}${p.clock || ''}`).join('.');
     };
 })(typeof window !== 'undefined' ? window : globalThis, null);

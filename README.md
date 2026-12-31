@@ -6,13 +6,15 @@ Live: open `crdt-playground/index.html` in a browser (no build). Click **Run off
 
 ## Why this is interesting
 
-Most collab demos hand-wave conflicts. This one makes them impossible by construction: every char gets a fractional ID `(digit, siteId)[]`, ordered lexicographically. Concurrent inserts at the same spot get distinct IDs and sort deterministically on every replica.
+Most collab demos hand-wave conflicts. Here every char gets a fractional ID `(digit, siteId, clock)[]`, ordered lexicographically. Concurrent inserts at the same spot get distinct IDs and sort the same way on every replica.
+
+The `clock` is there because random testing broke the first version. An ID could be used again after a delete, so a late delete sometimes removed the wrong character: two people editing at random ended up with different text in 239 of 5,000 runs. IDs are now never reused, and the tests run 2,000 random rooms with two and three people.
 
 ## Run
 
 ```
 open crdt-playground/index.html
-npm test   # 6 convergence tests, no deps (node --test)
+npm test   # convergence tests, no deps (node --test)
 ```
 
 ## How it works
@@ -25,6 +27,7 @@ npm test   # 6 convergence tests, no deps (node --test)
 
 - Linear `findIndex` O(n) — fine for a playground, use Yjs/Automerge for real docs.
 - Single contiguous edit per input event; no rich text / cursors.
+- A repeated insert that arrives after its delete brings the character back. The simulated network never sends a message twice.
 - No persistence — refresh resets.
 
 ## Where this goes

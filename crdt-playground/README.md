@@ -10,7 +10,7 @@ A real-time, decentralized text editing simulator built with vanilla JavaScript.
 - **Deep Visibility**:
   - **Operation logs**: Real-time trail of local and remote insertions/deletions.
   - **Internal State**: See the underlying fractional IDs assigned to every character.
-- **Conflict Resolution**: Demonstrates that "conflicts" are mathematically impossible—all concurrent edits eventually converge to the same sequence of characters.
+- **Conflict Resolution**: Concurrent edits are ordered by ID, so every client ends up with the same sequence of characters. Random tests with two and three clients check this.
 
 ## 🛠️ Technology Stack
 
@@ -27,7 +27,7 @@ A real-time, decentralized text editing simulator built with vanilla JavaScript.
 
 ## 🧩 How it Works
 
-1. **Unique IDs**: Every character inserted is assigned a unique fractional ID (a list of numbers and site identifiers).
+1. **Unique IDs**: Every character inserted is assigned a unique fractional ID (a list of numbers, site identifiers and a per-site counter, so an ID is never used twice).
 2. **Deterministic Ordering**: IDs are compared lexicographically. If two characters have different IDs, their relative order is fixed.
 3. **Merging**: When a remote operation is received, the client finds the correct sorted position for the new character based on its ID and updates the text area.
 4. **Offline Resilience**: When a client goes offline, outgoing operations are stored in a buffer. When coming back online, it "pulls" missed remote operations and "flushes" its local buffer to sync the state.
