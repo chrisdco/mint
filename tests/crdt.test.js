@@ -133,3 +133,70 @@ describe('convergence', () => {
     }
   });
 });
+
+// Several people edit while messages are still on their way, so one site can
+// delete and retype before the others have heard about either.
+function randomRoom(sites, seed) {
+  let state = seed * 7919;
+  const rand = () => (state = (state * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const pick = (n) => Math.floor(rand() * n);
+  SequenceCRDT.setRng(rand);
+  const docs = sites.map((id) => new SequenceCRDT(id));
+  const inbox = docs.map(() => docs.map(() => []));
+  const receive = (to, from) => {
+    const op = inbox[from][to].shift();
+    if (op.type === 'insert') docs[to].remoteInsert(op.element);
+    else docs[to].remoteDelete(op.element);
+  };
+  for (let step = 0; step < 60; step++) {
+    const i = pick(docs.length);
+    const doc = docs[i];
+    const length = doc.struct.length;
+    if (rand() < 0.55) {
+      const op = length && rand() < 0.4
+        ? { type: 'delete', element: doc.localDelete(pick(length)) }
+        : { type: 'insert', element: doc.localInsert(pick(length + 1), 'abcdef'[pick(6)]) };
+      docs.forEach((_, j) => { if (j !== i) inbox[i][j].push(op); });
+    } else {
+      const from = pick(docs.length);
+      if (from !== i && inbox[from][i].length) receive(i, from);
+    }
+  }
+  docs.forEach((_, to) => docs.forEach((_, from) => { while (inbox[from][to].length) receive(to, from); }));
+  SequenceCRDT.setRng(() => 0);
+  return docs.map((d) => d.getText());
+}
+
+describe('ids are never reused', () => {
+  it('a character typed where one was deleted gets a new id', () => {
+    const a = new SequenceCRDT('A');
+    const first = a.localInsert(0, 'x');
+    a.localDelete(0);
+    const second = a.localInsert(0, 'y');
+    assert.notEqual(compareIds(first.id, second.id), 0);
+  });
+
+  it("a late delete does not take the character typed in its place", () => {
+    const a = new SequenceCRDT('A');
+    const b = new SequenceCRDT('B');
+    const x = a.localInsert(0, 'x');
+    b.remoteInsert(x);
+    const goneA = a.localDelete(0);
+    const goneB = b.localDelete(0);
+    const y = a.localInsert(0, 'y');
+    a.remoteDelete(goneB);
+    b.remoteDelete(goneA);
+    b.remoteInsert(y);
+    assert.equal(a.getText(), 'y');
+    assert.equal(b.getText(), 'y');
+  });
+
+  for (const sites of [['A', 'B'], ['A', 'B', 'C']]) {
+    it(`${sites.length} people editing at once always end up with the same text`, () => {
+      for (let seed = 1; seed <= 1000; seed++) {
+        const texts = randomRoom(sites, seed);
+        assert.equal(new Set(texts).size, 1, `seed ${seed} diverged: ${texts.join(' / ')}`);
+      }
+    });
+  }
+});
